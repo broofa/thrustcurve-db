@@ -5,8 +5,20 @@ import https from 'node:https';
 
 type TCSample = [number, number];
 
+type TCSampleSource = 'mfr' | 'user' | 'cert';
+
+type DownloadSampleResult = {
+  motorId: string;
+  infoUrl: string;
+  source: TCSampleSource;
+  samples: Array<{
+    time: number;
+    thrust: number;
+  }>;
+};
+
 type TCSamples = TCSample[] & {
-  source?: string;
+  source?: TCSampleSource;
 };
 
 type TCMotor = {
@@ -17,16 +29,6 @@ type TCMotor = {
   commonName: string;
   samples?: TCSamples;
 } & Record<string, unknown>;
-
-type DownloadSampleResult = {
-  motorId: string;
-  infoUrl: string;
-  source: string;
-  samples: Array<{
-    time: number;
-    thrust: number;
-  }>;
-};
 
 const BASE = 'https://www.thrustcurve.org/api/v1';
 const MAX_RESULTS = 9999;
@@ -115,6 +117,17 @@ function motorName(motor: TCMotor): string {
   return `${motor.manufacturerAbbrev} ${motor.designation}`;
 }
 
+// Compare source types.  'cert' is most reliable, followed by 'mfr', then 'user'
+function compareSampleSources(a?: TCSamples, b?: TCSamples): number {
+  const order = { cert: 0, mfr: 1, user: 2 };
+  const aSource = a?.source;
+  const bSource = b?.source;
+  return (
+    (aSource ? (order[aSource] ?? 3) : 3) -
+    (bSource ? (order[bSource] ?? 3) : 3)
+  );
+}
+
 /**
  * log to stderr (so stdout can redirect to file)
  */
@@ -138,16 +151,13 @@ function log(...args: unknown[]): void {
   const motorIds = allMotors.map(m => m.motorId);
   const { results: sampleResults } = await fetchJson<{
     results: DownloadSampleResult[];
-  }>(
-    `${BASE}/download.json`,
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        motorIds,
-        data: 'samples',
-      }),
-    }
-  );
+  }>(`${BASE}/download.json`, {
+    method: 'POST',
+    body: JSON.stringify({
+      motorIds,
+      data: 'samples',
+    }),
+  });
 
   log(`Received ${sampleResults.length} thrust sample sets`);
 
@@ -219,14 +229,11 @@ function log(...args: unknown[]): void {
     // Put [0, 0] point back
     samples.unshift([0, 0]);
 
-    // Remember source ('cert' | 'user'), as it's useful in selecting which
-    // samples to retain
+    // Remember source, as it's useful in selecting which samples to retain
     samples.source = sampleResult.source;
 
-    // Decide which sample is "better".  This logic is pretty crude at the
-    // moment.  Basically the first "cert"(ification) sample wins, otherwise we
-    // use whichever one is last encountered.
-    if (motor.samples?.source !== 'cert') {
+    // Use best sample
+    if (compareSampleSources(samples, motor.samples) <= 0) {
       motor.samples = samples;
     }
   }
