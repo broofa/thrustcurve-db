@@ -154,7 +154,11 @@ function log(...args: unknown[]): void {
   // Normalize thrust data
   for (const sampleResult of sampleResults) {
     const motor = motors.get(sampleResult.motorId);
-    if (!motor) continue;
+    if (!motor) {
+      // We don't expect to get ere
+      log(`Sample for unknown motor: ${sampleResult.motorId}`);
+      continue;
+    }
 
     const samples = sampleResult.samples.map(({ time, thrust }) => [
       time,
