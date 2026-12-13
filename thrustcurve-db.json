@@ -26432,7 +26432,7 @@
     "totImpulseNs": 3707,
     "totalWeightG": 2962,
     "type": "reload",
-    "updatedOn": "2019-04-17"
+    "updatedOn": "2026-12-11"
   },
   {
     "availability": "regular",
@@ -26458,7 +26458,7 @@
     "totImpulseNs": 4802,
     "totalWeightG": 4056,
     "type": "reload",
-    "updatedOn": "2019-04-17"
+    "updatedOn": "2026-12-11"
   },
   {
     "availability": "regular",
@@ -26828,7 +26828,7 @@
     "totImpulseNs": 5363,
     "totalWeightG": 4331,
     "type": "reload",
-    "updatedOn": "2019-04-17"
+    "updatedOn": "2026-12-11"
   },
   {
     "availability": "regular",
@@ -29627,5 +29627,29 @@
     "totalWeightG": 135,
     "type": "SU",
     "updatedOn": "2026-09-13"
+  },
+  {
+    "availability": "OOP",
+    "avgThrustN": 1001,
+    "burnTimeS": 14.4,
+    "certOrg": "Tripoli Rocketry Association, Inc.",
+    "commonName": "N1100",
+    "dataFiles": 0,
+    "delays": "P",
+    "designation": "N1100W-PS",
+    "diameter": 98,
+    "impulseClass": "N",
+    "length": 1103,
+    "manufacturer": "AeroTech",
+    "manufacturerAbbrev": "AeroTech",
+    "maxThrustN": 2066,
+    "motorId": "6b1603081d3a06000243da50",
+    "propInfo": "White Lightning",
+    "propWeightG": 7295,
+    "source_url": "https://www.thrustcurve.org/motors/AeroTech/N1100W-PS/",
+    "totImpulseNs": 14420,
+    "totalWeightG": 12290,
+    "type": "SU",
+    "updatedOn": "2026-12-07"
   }
 ]
