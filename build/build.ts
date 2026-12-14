@@ -2,33 +2,18 @@
 /// <reference types="node" />
 
 import https from 'node:https';
+import type {
+  DownloadResponse,
+  DownloadResult,
+  SearchResponse,
+  SearchResult,
+} from './api.ts';
 
-type TCSample = [number, number];
+type TCSamples = [number, number][];
 
-type TCSampleSource = 'mfr' | 'user' | 'cert';
-
-type DownloadSampleResult = {
-  motorId: string;
-  infoUrl: string;
-  source: TCSampleSource;
-  samples: Array<{
-    time: number;
-    thrust: number;
-  }>;
-};
-
-type TCSamples = TCSample[] & {
-  source?: TCSampleSource;
-};
-
-type TCMotor = {
-  motorId: string;
-  avgThrustN: number;
-  manufacturerAbbrev: string;
-  designation: string;
-  commonName: string;
+type TCMotor = SearchResult & {
   samples?: TCSamples;
-} & Record<string, unknown>;
+};
 
 const BASE = 'https://www.thrustcurve.org/api/v1';
 const MAX_RESULTS = 9999;
@@ -117,15 +102,18 @@ function motorName(motor: TCMotor): string {
   return `${motor.manufacturerAbbrev} ${motor.designation}`;
 }
 
-// Compare source types.  'cert' is most reliable, followed by 'mfr', then 'user'
-function compareSampleSources(a?: TCSamples, b?: TCSamples): number {
+// Compare download results to pick the "best" one.  Look at `source` first
+// (prefer 'cert' over 'mfr' over 'user').  Then look at uploadDate, preferring
+// most recent
+function compareDownloadResults(a: DownloadResult, b: DownloadResult): number {
   const order = { cert: 0, mfr: 1, user: 2 };
-  const aSource = a?.source;
-  const bSource = b?.source;
-  return (
-    (aSource ? (order[aSource] ?? 3) : 3) -
-    (bSource ? (order[bSource] ?? 3) : 3)
-  );
+  const aOrder = a.source ? order[a.source] : 3;
+  const bOrder = b.source ? order[b.source] : 3;
+  if (aOrder !== bOrder) {
+    return aOrder - bOrder;
+  }
+
+  return Date.parse(b.uploadDate) - Date.parse(a.uploadDate);
 }
 
 /**
@@ -137,7 +125,7 @@ function log(...args: unknown[]): void {
 }
 
 (async function main(_lite = false) {
-  const { results: allMotors } = await fetchJson<{ results: TCMotor[] }>(
+  const { results: allMotors } = await fetchJson<SearchResponse>(
     `${BASE}/search.json?maxResults=${MAX_RESULTS}`
   );
 
@@ -149,20 +137,40 @@ function log(...args: unknown[]): void {
 
   // Fetch thrust samples
   const motorIds = allMotors.map(m => m.motorId);
-  const { results: sampleResults } = await fetchJson<{
-    results: DownloadSampleResult[];
-  }>(`${BASE}/download.json`, {
-    method: 'POST',
-    body: JSON.stringify({
-      motorIds,
-      data: 'samples',
-    }),
-  });
+  const { results: sampleResults } = await fetchJson<DownloadResponse>(
+    `${BASE}/download.json`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        motorIds,
+        data: 'samples',
+      }),
+    }
+  );
 
   log(`Received ${sampleResults.length} thrust sample sets`);
 
-  // Normalize thrust data
+  // Process thrust data files
+  type PreferredInfo = {
+    result: DownloadResult;
+    samples: TCSamples;
+  };
+  const preferredSamplesByMotorId = new Map<string, DownloadResult>();
   for (const sampleResult of sampleResults) {
+    // Skip if we already have a preferred sample for this motor
+    const existing = preferredSamplesByMotorId.get(sampleResult.motorId);
+    if (existing && compareDownloadResults(sampleResult, existing) >= 0) {
+      continue;
+    }
+
+    preferredSamplesByMotorId.set(sampleResult.motorId, sampleResult);
+
+    const { samples: origSamples } = sampleResult;
+    if (!origSamples || origSamples.length === 0) {
+      log(`Sample for motor ${sampleResult.motorId} has no samples`);
+      continue;
+    }
+
     const motor = motors.get(sampleResult.motorId);
     if (!motor) {
       // We don't expect to get ere
@@ -170,7 +178,7 @@ function log(...args: unknown[]): void {
       continue;
     }
 
-    const samples = sampleResult.samples.map(({ time, thrust }) => [
+    const samples = origSamples.map(({ time, thrust }) => [
       time,
       thrust,
     ]) as TCSamples;
@@ -178,10 +186,10 @@ function log(...args: unknown[]): void {
     let ignitionTime = 0;
 
     // Clean up pre-ignition sample data
-    const MIN_THRUST = motor.avgThrustN * 0.001;
+    const minThrust = (motor.avgThrustN ?? 0) * 0.001;
     while (samples[0] !== undefined) {
       // Zero out insignificant thrust samples at start (thrust < 0.1% average thrust)
-      if (samples[0][1] < MIN_THRUST) {
+      if (samples[0][1] < minThrust) {
         samples[0][1] = 0;
       }
 
@@ -195,12 +203,10 @@ function log(...args: unknown[]): void {
       samples.shift();
     }
 
-    const sampleUrl = `https://thrustcurve.org${sampleResult.infoUrl} (${sampleResult.source})`;
-
     // 'Need at least two samples for a meaningful curve... right???
     const firstSample = samples[0];
     if (samples.length < 2 || !firstSample) {
-      log(sampleUrl, ': Not enough valid samples(?)');
+      log(sampleResult.infoUrl, ': Not enough valid samples(?)');
       continue;
     }
 
@@ -209,12 +215,12 @@ function log(...args: unknown[]): void {
       ignitionTime = -0.001; // shift samples ever-so-slightly to the right
 
       // ... But we don't complain unless the thrust is significant
-      if (firstSample[1] > 4 * MIN_THRUST) {
-        log(sampleUrl, ': Non-zero thrust at T = 0');
+      if (firstSample[1] > 4 * minThrust) {
+        log(sampleResult.infoUrl, ': Non-zero thrust at T = 0');
       }
     } else if (ignitionTime !== 0) {
       log(
-        sampleUrl,
+        sampleResult.source,
         `: Ignition at T=${parseFloat(ignitionTime.toPrecision(4))}`
       );
     }
@@ -229,13 +235,8 @@ function log(...args: unknown[]): void {
     // Put [0, 0] point back
     samples.unshift([0, 0]);
 
-    // Remember source, as it's useful in selecting which samples to retain
-    samples.source = sampleResult.source;
-
     // Use best sample
-    if (compareSampleSources(samples, motor.samples) <= 0) {
-      motor.samples = samples;
-    }
+    motor.samples = samples;
   }
 
   // Check for motors with names & designations that don't match
