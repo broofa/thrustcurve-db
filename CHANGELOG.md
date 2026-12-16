@@ -1,5 +1,15 @@
 # Changelog
 
+## [4.0.3](https://github.com/broofa/thrustcurve-db/compare/v4.0.2...v4.0.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* improve samples selection logic ([6262b8d](https://github.com/broofa/thrustcurve-db/commit/6262b8d95d278ec7e83e59434209757895602d61))
+* log samples for unknown motors ([7ca3799](https://github.com/broofa/thrustcurve-db/commit/7ca379983cada18f996ebaf49b6c3fba1616ac41))
+* use @thrustcurve/api1 API ([a88c1aa](https://github.com/broofa/thrustcurve-db/commit/a88c1aaf3e60a85e3412aba284ef0fea87f2fd91))
+* use uploadDate to select samples, use official API types ([a7773f0](https://github.com/broofa/thrustcurve-db/commit/a7773f0274f22f21a098e336148ee59ecad2e054))
+
 ## [4.0.2](https://github.com/broofa/thrustcurve-db/compare/v4.0.1...v4.0.2) (2026-10-30)
 
 
