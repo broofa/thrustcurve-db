@@ -1,13 +1,9 @@
 #!/usr/bin/env node
-/// <reference types="node" />
-
-import https from 'node:https';
 import type {
-  DownloadResponse,
   DownloadResult,
-  SearchResponse,
   SearchResult,
-} from './api.ts';
+} from '@thrustcurve/api1';
+import { ThrustCurveAPI } from '@thrustcurve/api1';
 
 type TCSamples = [number, number][];
 
@@ -15,64 +11,10 @@ type TCMotor = SearchResult & {
   samples?: TCSamples;
 };
 
-const BASE = 'https://www.thrustcurve.org/api/v1';
 const MAX_RESULTS = 9999;
 const USER_AGENT =
   'thrustcurve-db-build (+https://github.com/broofa/thrustcurve-db)';
-
-// Identify ourselves honestly so the site owner can allowlist (or contact) us
-// rather than treating this as an anonymous bot behind Cloudflare.
-class HttpError extends Error {
-  readonly status: number;
-
-  constructor(status: number) {
-    super(`Request failed with status code ${status}`);
-    this.status = status;
-  }
-}
-
-// Uses node:https (not fetch) because fetch adds browser-style headers such as
-// `sec-fetch-mode` that Cloudflare's bot protection flags. Only the headers
-// below are sent.
-function fetchJson<T>(
-  url: string,
-  init?: { method?: string; body?: string }
-): Promise<T> {
-  const body = init?.body;
-  const headers: Record<string, string | number> = {
-    'User-Agent': USER_AGENT,
-  };
-  if (body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-    headers['Content-Length'] = Buffer.byteLength(body);
-  }
-
-  return new Promise<T>((resolve, reject) => {
-    const req = https.request(
-      url,
-      { method: init?.method ?? 'GET', headers },
-      res => {
-        const chunks: Buffer[] = [];
-        res.on('data', (chunk: Buffer) => chunks.push(chunk));
-        res.on('error', reject);
-        res.on('end', () => {
-          const status = res.statusCode ?? 0;
-          if (status < 200 || status >= 300) {
-            reject(new HttpError(status));
-            return;
-          }
-          try {
-            resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')) as T);
-          } catch (err) {
-            reject(err);
-          }
-        });
-      }
-    );
-    req.on('error', reject);
-    req.end(body);
-  });
-}
+const api = new ThrustCurveAPI({ userAgent: USER_AGENT });
 
 /**
  * Replacer for sorting keys alphabetically
@@ -125,9 +67,9 @@ function log(...args: unknown[]): void {
 }
 
 (async function main(_lite = false) {
-  const { results: allMotors } = await fetchJson<SearchResponse>(
-    `${BASE}/search.json?maxResults=${MAX_RESULTS}`
-  );
+  const { results: allMotors } = await api.searchMotors({
+    maxResults: MAX_RESULTS,
+  });
 
   // Normalize motor data
   const motors = allMotors.reduce(
@@ -137,16 +79,10 @@ function log(...args: unknown[]): void {
 
   // Fetch thrust samples
   const motorIds = allMotors.map(m => m.motorId);
-  const { results: sampleResults } = await fetchJson<DownloadResponse>(
-    `${BASE}/download.json`,
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        motorIds,
-        data: 'samples',
-      }),
-    }
-  );
+  const { results: sampleResults } = await api.downloadMotorData({
+    motorIds,
+    data: 'samples',
+  });
 
   log(`Received ${sampleResults.length} thrust sample sets`);
 
@@ -269,7 +205,7 @@ function log(...args: unknown[]): void {
   process.stdout.write(JSON.stringify(sortedMotors, motorReducer, 2));
   process.stdout.write('\n');
 })().catch((err: unknown) => {
-  if (err instanceof HttpError && err.status === 403) {
+  if (err instanceof Error && err.message === 'HTTP error! status: 403') {
     log(
       'thrustcurve.org returned 403 (likely Cloudflare bot protection blocking this IP / user agent).'
     );
